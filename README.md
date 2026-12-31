@@ -14,14 +14,19 @@ One repository based on the original LED_untree history. Only the application
 folders have been renamed; their internal code and data organization is unchanged.
 The Pi retains its existing paths and environments.
 
-## Deploy source changes
+## Deploy changes to the Pi
 
 ```bash
 bash scripts/pi-sync.sh preview
 bash scripts/pi-sync.sh push
 ```
 
-Push uploads source only, backs up overwritten files, and never restarts services.
+Push uploads code, CSVs, media and documentation, backs up overwritten files,
+and never starts programs or restarts services. Application files go to the
+existing Pi directories; root documentation and tooling go to `/home/pi/tree-pi/`.
+Git metadata, virtual environments, caches and local editor settings are excluded.
+Remote-only files are not deleted. Review the preview before pushing: local CSVs
+will replace differing Pi copies, including the live command lists.
 
 ## Tree assembly
 
@@ -114,8 +119,8 @@ Existing code to review when rebuilding this procedure:
 The animation CLI defaults to `final_coords.csv` in its working directory.
 Current coordinate snapshots exist in both [lights/](./lights/final_coords.csv)
 and [web/](./web/final_coords.csv). On the Pi these are in `/home/pi/LED_tests/`
-and `/home/pi/http_server/`. The normal source-sync command does **not** upload
-these CSVs; replacing calibration data requires an explicit separate step.
+and `/home/pi/http_server/`. The sync command uploads these CSVs as well;
+review the preview before replacing calibration data on the Pi.
 
 ## Start the web controls
 

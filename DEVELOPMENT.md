@@ -26,6 +26,7 @@ the attachment was not modified.
 | --- | --- |
 | [lights/](./lights/) | `/home/pi/LED_tests/` |
 | [web/](./web/) | `/home/pi/http_server/` |
+| Root documentation and tooling (excluding the two application folders) | `/home/pi/tree-pi/` |
 
 Only local outer folder names changed. Internal code, relative data paths,
 Pi absolute paths and environments retain their existing organization.
@@ -38,17 +39,22 @@ bash scripts/pi-sync.sh preview
 bash scripts/pi-sync.sh push
 ```
 
-Preview is the default. Push copies Python, HTML, CSS, JavaScript and
-requirements.txt only. It does not delete remote files, restart services,
-or sync Git metadata, environments, media, coordinate CSVs or live commands.csv
-files. Saving a local file alone does not upload it.
+Preview is the default. Push copies all project files, including code, CSVs,
+media and documentation. Git metadata, virtual environments, Python caches,
+local backups, agent/editor settings and terminal capture logs are excluded.
+It does not delete remote-only files, start programs or restart services.
+Saving a local file alone does not upload it. Review preview output carefully:
+local coordinate CSVs and commands.csv files replace differing Pi copies.
+The root documentation and tooling are stored separately on the Pi; that folder
+is not a complete runnable checkout because application files keep their legacy
+locations. Run the sync helper from this computer, not from its uploaded copy.
 
 Replaced files are backed up under
 `/home/pi/.tree-dev-backups/<timestamp>-<process-id>/<local-project>/`.
 Backups accumulate; remove old ones manually when no longer needed.
-Avoid simultaneous edits on the Pi: push overwrites remote source changes,
+Avoid simultaneous edits on the Pi: push overwrites remote file changes,
 retaining previous versions in the backup directory. Review the preview first.
 
-Runtime data changes and deletions require separate, deliberate handling.
+Runtime data is included in sync; deletions still require separate handling.
 No dependencies or services were changed during reorganization.
 Special files such as the Pi's `LED_tests/test` FIFO are not copied locally.
