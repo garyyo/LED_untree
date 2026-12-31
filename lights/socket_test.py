@@ -1,4 +1,6 @@
-#!/home/pi/LED_tests/treeLED/bin/python3
+#!/usr/bin/env python3
+import signal
+import sys
 import socket
 import pickle
 import rpi_ws281x
@@ -39,45 +41,32 @@ def receive_all(conn, length):
 
 
 def server():
-    # init strip
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     strip = PixelStrip(**STRIP_CONFIG)
     strip.begin()
-
-    # Create a socket object
-    server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-
-    # Bind the socket to the host and port
-    host = '127.0.0.1'  # Localhost
-    port = 65432        # Port to listen on
-    server_socket.bind((host, port))
-
-    # Start listening for incoming connections
-    server_socket.listen(5)
-    print("Server is listening...")
-
-    conn, addr = server_socket.accept()
-    while True:
-        print(f"Connection from {addr}")
-
-        try:
-            # Receive the length of the serialized data (4 bytes)
-            data_length_bytes = receive_all(conn, 4)
-            data_length = int.from_bytes(data_length_bytes, 'big')
-
-            # Receive the actual serialized data
-            serialized_data = receive_all(conn, data_length)
-
-            # Deserialize the data
-            color_ints = pickle.loads(serialized_data)
-            
-            # Call the show function with the received list
-            show(strip, color_ints)
-        except Exception as e:
-            print(f"An error occurred: {e}")
-        finally:
-            conn.close()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
+            server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server_socket.bind(('127.0.0.1', 65432))
+            server_socket.listen(1)
+            print('Socket receiver on localhost:65432 (trusted local clients only)', flush=True)
+            while True:
+                conn, addr = server_socket.accept()
+                with conn:
+                    try:
+                        while True:
+                            size = int.from_bytes(receive_all(conn, 4), 'big')
+                            if not 0 < size <= 1024 * 1024:
+                                raise ValueError('Invalid frame size')
+                            colors = pickle.loads(receive_all(conn, size))
+                            if len(colors) != STRIP_CONFIG['num']:
+                                raise ValueError('Frame has wrong LED count')
+                            show(strip, colors)
+                    except (ConnectionError, ValueError, EOFError, pickle.UnpicklingError) as exc:
+                        print(f'Client disconnected: {exc}', flush=True)
+    finally:
+        show(strip, [0] * STRIP_CONFIG['num'])
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     server()
-    pass

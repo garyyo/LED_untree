@@ -1,4 +1,4 @@
-#!/home/pi/.virtualenvs/rpi_led_string/bin/python
+#!/usr/bin/env python3
 import math
 import operator
 import os

@@ -1,5 +1,7 @@
-#!/home/pi/LED_tests/treeLED/bin/python3
+#!/usr/bin/env python3
 import csv
+import signal
+import sys
 import os
 import numpy as np
 import pandas as pd
@@ -76,7 +78,7 @@ def initialize(args, strip):
         pass
 
     # clear out on exit
-    if args.clear:
+    if args.clear and strip is not None:
         exit_handler_bound = functools.partial(color_off, strip)
         atexit.register(exit_handler_bound)
         print("Lights will clear on exit")
@@ -220,6 +222,7 @@ def get_args():
 
 def main():
     args = get_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
     # anton: make this less confusing
     strip = None

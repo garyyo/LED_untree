@@ -9,3 +9,5 @@ venv/
 treeLED/
 .idea/
 hardcopy.*
+.venv-camera/
+calibration-runs/

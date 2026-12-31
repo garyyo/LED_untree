@@ -1,4 +1,4 @@
-#!/home/pi/.virtualenvs/rpi_led_string/bin/python
+#!/usr/bin/env python3
 import numpy as np
 
 import spatial_patterns

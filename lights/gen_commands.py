@@ -1,4 +1,4 @@
-#!/home/pi/LED_tests/treeLED/bin/python3
+#!/usr/bin/env python3
 import csv
 import pandas as pd
 import inspect
@@ -9,15 +9,13 @@ to_csv_kwargs = {"index": False, "quoting": csv.QUOTE_NONNUMERIC, "encoding": "u
 
 
 def gen_csv():
-    # cwd = os.getcwd()
-    cwd = "/home/pi/LED_tests"
     commands = [
         {
             "class_name": name,
             "name": obj.name,
             "icon": obj.icon,
             "desc": obj.desc,
-            "command": f"{cwd}/animation_test.py -c -o {name}"
+            "command": f"animation_test.py -c -o {name}"
         }
         for name, obj in inspect.getmembers(pattern_containers)
         if
@@ -31,7 +29,7 @@ def gen_csv():
             "name": "~Sequence (" + " ".join(name.split("_")[0:-1]) + ")",
             "icon": "🧵",
             "desc": f"A sequence of animations",
-            "command": f"{cwd}/animation_test.py -c -f {name}"
+            "command": f"animation_test.py -c -f {name}"
         }
         for name, obj in inspect.getmembers(pattern_containers)
         if inspect.isfunction(obj)

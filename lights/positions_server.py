@@ -1,81 +1,47 @@
-import rpi_ws281x
-from rpi_ws281x import PixelStrip
-from rpi_ws281x import Color
-import socket
-import atexit
-
-# LED strip configuration:
-LED_COUNT = 400         # Number of LED pixels.
-LED_PIN = 18            # GPIO pin connected to the pixels (18 uses PWM!).
-# LED_PIN = 10            # GPIO pin connected to the pixels (10 uses SPI /dev/spidev0.0).
-LED_FREQ_HZ = 800000    # LED signal frequency in hertz (usually 800khz)
-LED_DMA = 10            # DMA channel to use for generating signal (try 10)
-LED_BRIGHTNESS = 128     # Set to 0 for darkest and 255 for brightest
-LED_INVERT = False      # True to invert the signal (when using NPN transistor level shift)
-LED_CHANNEL = 0         # set to '1' for GPIOs 13, 19, 41, 45 or 53
-STRIP_TYPE = rpi_ws281x.ws.WS2811_STRIP_GRB
-
-# socket configuration
-HOST = '192.168.1.141'
-PORT = 5000
-
-
-def one_hot(strip, on_index=0):
-    for i in range(strip.numPixels()):
-        if i == on_index:
-            strip.setPixelColor(i, int(Color(255, 255, 255)))
-        else:
-            strip.setPixelColor(i, int(Color(0, 0, 0)))
-    strip.show()
+"""One-LED calibration worker, controlled over SSH standard input/output."""
+import argparse
+import json
+import signal
+import sys
 
 
 def main():
-    # Create PixelStrip object with appropriate configuration.
-    strip = PixelStrip(
-        num=LED_COUNT,
-        pin=LED_PIN,
-        freq_hz=LED_FREQ_HZ,
-        dma=LED_DMA,
-        invert=LED_INVERT,
-        brightness=LED_BRIGHTNESS,
-        channel=LED_CHANNEL,
-        strip_type=STRIP_TYPE
-    )
-
-    # Initialize the library (must be called once before other functions).
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--count', type=int, default=400)
+    parser.add_argument('--pin', type=int, default=18)
+    parser.add_argument('--brightness', type=int, default=64)
+    args = parser.parse_args()
+    if args.count < 1 or not 1 <= args.brightness <= 255:
+        parser.error('count must be positive and brightness must be 1..255')
+    # Lazy import: --help and protocol tests never initialize hardware.
+    import rpi_ws281x
+    from rpi_ws281x import PixelStrip, Color
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    strip = PixelStrip(num=args.count, pin=args.pin, freq_hz=800000, dma=10,
+                       invert=False, brightness=args.brightness, channel=0,
+                       strip_type=rpi_ws281x.ws.WS2811_STRIP_RGB)
     strip.begin()
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        # close properly in case of ctrl-c
-        atexit.register(s.close)
 
-        # the usual
-        s.bind((HOST, PORT))
-        s.listen()
+    def set_light(index):
+        for i in range(args.count):
+            strip.setPixelColor(i, Color(255, 255, 255) if i == index else 0)
+        strip.show()
 
-        while True:
-            print('awaiting new connection')
-            conn, addr = s.accept()
-
-            # after a connection, get data
-            while True:
-                data = conn.recv(1024)
-                print(data)
-
-                if data == b'':
-                    break
-
-                try:
-                    # change the light
-                    light_index = int(data)
-                    one_hot(strip, light_index)
-
-                    # tell the client we are done changing the light.
-                    conn.sendall(bytes("done", 'utf-8'))
-                except ValueError as e:
-                    print(e)
-
+    try:
+        set_light(-1)
+        print(json.dumps({'ready': True, 'count': args.count}), flush=True)
+        for line in sys.stdin:
+            try:
+                index = int(line.strip())
+                if not -1 <= index < args.count:
+                    raise ValueError('LED index out of range')
+                set_light(index)
+                print(json.dumps({'ok': index}), flush=True)
+            except ValueError as exc:
+                print(json.dumps({'error': str(exc)}), flush=True)
+    finally:
+        set_light(-1)
 
 
 if __name__ == '__main__':
     main()
-    pass

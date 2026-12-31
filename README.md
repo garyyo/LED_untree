@@ -10,23 +10,58 @@ Spatially organized Christmas-tree lighting, developed locally and run on
 - [scripts/](./scripts/): local development and deployment helpers.
 - [DEVELOPMENT.md](./DEVELOPMENT.md): Git and Pi synchronization workflow.
 
-One repository based on the original LED_untree history. Only the application
-folders have been renamed; their internal code and data organization is unchanged.
-The Pi retains its existing paths and environments.
+The same layout is used locally and on the Pi. The normal Pi checkout is
+`/home/pi/tree-pi`, with a root `.venv` environment. Paths are resolved from the
+checkout, so a fresh clone elsewhere works too.
 
-## Deploy changes to the Pi
+## Fresh Pi setup
+
+On Raspberry Pi OS / Debian with Python 3.9 or newer:
+
+```bash
+sudo apt update
+sudo apt install git python3-venv python3-dev build-essential
+git clone --branch main https://github.com/garyyo/LED_untree.git ~/tree-pi
+cd ~/tree-pi
+bash scripts/setup.sh pi
+```
+
+Setup installs Python dependencies in `.venv`; it does not start programs.
+The default hardware configuration is **400 LEDs on GPIO 18 using rpi_ws281x**,
+matching this installation. A different wiring/controller requires configuration
+changes; these launchers do not add a WLED network driver.
+
+## Start and stop programs (on the Pi)
+
+From the checkout:
+
+```bash
+bash scripts/run.sh web                       # http://tree-pi:8800
+bash scripts/run.sh lights -c -o FireAnimation # standalone fire test
+bash scripts/run.sh lights -h                 # animation options
+bash scripts/run.sh generate-commands         # rebuild web command list only
+```
+
+Run only the mode you want, not all commands at once. Hardware modes use sudo
+and an exclusive lock. Stop a foreground program with `Ctrl+C`; the web server
+also stops its child animation. Nothing is installed as an automatic boot service.
+For the optional local socket pipeline, start `bash scripts/run.sh socket` in one
+terminal and `bash scripts/run.sh lights -s -o FireAnimation` in another. The
+socket receiver binds localhost only and accepts trusted local clients.
+
+## Upload local changes
 
 ```bash
 bash scripts/pi-sync.sh preview
 bash scripts/pi-sync.sh push
 ```
 
-Push uploads code, CSVs, media and documentation, backs up overwritten files,
-and never starts programs or restarts services. Application files go to the
-existing Pi directories; root documentation and tooling go to `/home/pi/tree-pi/`.
-Git metadata, virtual environments, caches and local editor settings are excluded.
-Remote-only files are not deleted. Review the preview before pushing: local CSVs
-will replace differing Pi copies, including the live command lists.
+Push uploads code, CSVs, media and documentation into the matching tree at
+`pi@tree-pi:/home/pi/tree-pi/`. It backs up overwritten files, never deletes
+remote-only files, and never starts or restarts programs. Git metadata,
+environments, caches, editor settings and raw calibration sessions are excluded.
+Override `TREE_PI_HOST` and `TREE_PI_DIR` to use a different machine/location.
+See [DEVELOPMENT.md](./DEVELOPMENT.md) for Git versus sync and migration details.
 
 ## Tree assembly
 
@@ -68,73 +103,57 @@ still needed.
 
 ## Raspberry Pi test
 
-These commands are for the existing Pi installation, not the local checkout.
-The local [lights/](./lights/) folder maps to `/home/pi/LED_tests/` on the Pi;
-[web/](./web/) maps to `/home/pi/http_server/` (not `http_test`).
+Ensure the configured SD card is installed before powering the Pi. Connect with
+`ssh pi@tree-pi`, enter `cd ~/tree-pi`, and use the fire-test launcher above.
+Do not run another program against the LEDs while a test or calibration is active.
+The Pi environment and command generation have been checked without lighting
+LEDs; optical calibration must be validated with the actual tree and camera.
 
-1. With power off, ensure the Pi's configured SD card is installed, then boot it
-   using the verified power arrangement.
-2. Connect using the SSH key configured on this computer:
+## Guided calibration (camera on this computer)
 
-   ```bash
-   ssh pi@tree-pi
-   ```
-
-3. From the Pi's animation directory, run the fire pattern explicitly:
+1. Stop the web server/animation on the Pi. Verify wiring, dim the room, and put
+   the camera on a fixed stand with the whole tree visible.
+2. On this computer, from the checkout, run:
 
    ```bash
-   cd /home/pi/LED_tests
-   sudo /home/pi/LED_tests/treeLED/bin/python3 animation_test.py -c -o FireAnimation
+   bash scripts/calibrate.sh
    ```
 
-   Stop with `Ctrl+C`; `-c` requests clearing the lights on exit. Do not run
-   this alongside another process controlling the same LEDs.
+   First use installs camera dependencies in `.venv-camera`. On Debian/Ubuntu,
+   install `python3-venv` first; OpenCV desktop display may also need
+   `sudo apt install libgl1 libglib2.0-0`. Use a graphical desktop, not a headless
+   SSH terminal. Use `--camera 1` if the wrong camera opens.
+3. The wizard connects over SSH and starts the Pi's calibration worker. The Pi
+   must already have this checkout and its environment installed. It uses the
+   same SSH key as sync and noninteractive sudo on the Pi.
+4. Follow the checklist, select the tree's image region, and click the rotation
+   axis. Keep the camera and pole position fixed. Rotate the tree **clockwise,
+   viewed from above**, to 0, 90, 180 and 270 degrees when prompted.
+5. Each view captures dark/lit image pairs for every LED. Review detections and
+   retry failed LEDs or recapture the whole view. Q or Ctrl+C cancels; the worker
+   clears the LEDs on exit. Watch cable slack while rotating.
+6. Review the front, side and top projections. The wizard saves a candidate
+   `final_coords.csv` in a timestamped `calibration-runs/` directory. Type
+   **INSTALL** only if satisfied: it backs up the current local coordinates and
+   replaces both application copies. Otherwise the candidate stays separate.
+7. To send accepted coordinates to the Pi, run sync preview then push. Start
+   an animation manually afterward.
 
-4. List the supported options and animation classes:
+The wizard records images, per-view measurements, session settings and a review
+image. These can consume substantial disk space (up to several GB); keep them
+for diagnosis, then remove old sessions manually. Sessions are ignored by Git
+and sync. Existing calibration data is not automatically overwritten on failure.
 
-   ```bash
-   /home/pi/LED_tests/treeLED/bin/python3 animation_test.py -h
-   ```
+Reconstruction is a **weak-perspective approximation**, not a camera-calibrated
+metric reconstruction. Keep the camera level and far enough away to reduce
+perspective distortion. Output uses pixel units with height increasing upward.
+Missing LEDs, insufficient viewing angles and inconsistent measurements block
+installation. Reflections, exposure changes or incorrect rotation can still
+produce wrong results: visual review and a real animation test remain necessary.
 
-The existing scripts use the Pi's `treeLED` environment. These commands reflect
-the source and existing paths; hardware operation was not tested during this
-documentation update. The old password is omitted because SSH-key login is
-configured.
-
-## Calibration — unfinished
-
-The original notes mark calibration as outdated and incomplete. The intended
-process was to point a laptop camera at the tree in a dark room, light each LED
-in turn, capture its position, rotate the tree by 90 degrees, and repeat.
-The exact rotation sequence and reconstruction procedure still need verification.
-
-Existing code to review when rebuilding this procedure:
-
-- [webcam_client_processing.py](./lights/webcam_client_processing.py): camera-side
-  processing; currently contains a hard-coded host address.
-- [positions_server.py](./lights/positions_server.py): Pi-side calibration code.
-- [convert_tree_coordinates.py](./lights/convert_tree_coordinates.py): coordinate
-  conversion code.
-
-The animation CLI defaults to `final_coords.csv` in its working directory.
-Current coordinate snapshots exist in both [lights/](./lights/final_coords.csv)
-and [web/](./web/final_coords.csv). On the Pi these are in `/home/pi/LED_tests/`
-and `/home/pi/http_server/`. The sync command uploads these CSVs as well;
-review the preview before replacing calibration data on the Pi.
-
-## Start the web controls
-
-After verifying wiring and stopping any standalone animation test, start the
-server on the Pi if it is not already running:
-
-```bash
-ssh pi@tree-pi
-cd /home/pi/http_server
-sudo /home/pi/LED_tests/treeLED/bin/python3 tree.py
-```
-
-Open [http://tree-pi:8800](http://tree-pi:8800) from a computer on the same network.
-The server uses its local `commands.csv` to launch animations. Its current
-commands retain the Pi's `/home/pi/LED_tests/` paths, which is intentional.
-Keep this foreground session open while using the controls; automatic startup
-and service management are not configured by this repository's sync script.
+For a camera attached to a Pi with a desktop, use
+`bash scripts/calibrate.sh --local-pi`. For a different Pi/checkout use
+`--host pi@other-pi --remote-dir /home/pi/tree-pi`.
+`bash scripts/run.sh calibration-server` is the low-level worker; normally the
+wizard starts and stops it for you. The old coordinate conversion utility is
+retained as historical code, not used by the guided workflow.

@@ -1,4 +1,7 @@
-#!/home/pi/LED_tests/treeLED/bin/python3
+#!/usr/bin/env python3
+import signal
+import sys
+from pathlib import Path
 import http.server
 import socketserver
 # import re
@@ -12,6 +15,8 @@ import subprocess as proc
 import csv
 import shlex
 import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
 
 ## Globals
 procId = None
@@ -71,9 +76,11 @@ class myHandler(http.server.SimpleHTTPRequestHandler):
                 print(f"Running {row.class_name}")
                 counter = 0
                 if procId != None:
-                    procId.terminate()
-                    procId = None
-                procId = proc.Popen(shlex.split(row.command))
+                    stop_animation()
+                argv = shlex.split(row.command)
+                if argv[0] != "animation_test.py":
+                    raise ValueError("Unexpected animation command")
+                procId = proc.Popen([sys.executable, str(ROOT / "lights" / argv[0]), *argv[1:]], cwd=ROOT / "lights")
             
             self.send_response(200)
             self.end_headers()
@@ -82,8 +89,7 @@ class myHandler(http.server.SimpleHTTPRequestHandler):
 
         if self.path.startswith('/ABORT'):
             if procId != None:
-                procId.terminate()
-                procId = None
+                stop_animation()
                 counter = 0
 
             self.send_response(200)
@@ -103,13 +109,22 @@ class myHandler(http.server.SimpleHTTPRequestHandler):
 
 
 
+def stop_animation():
+    global procId
+    if procId is not None:
+        procId.terminate()
+        try:
+            procId.wait(timeout=10)
+        except proc.TimeoutExpired:
+            procId.kill()
+            procId.wait()
+        procId = None
+
+
 def refresh_commands():
     global commands_df
-    if os.path.exists("./commands.csv"):
-        print("Reloading commands...")
-        proc.Popen(shlex.split("/home/pi/LED_tests/gen_commands.py")).communicate()
-        
-    commands_df = pd.read_csv('commands.csv').sort_values(by='name')
+    commands_df = pd.read_csv(Path(__file__).with_name("commands.csv")).sort_values(by="name")
+
 
 
 def worker():
@@ -129,6 +144,7 @@ def worker():
 #### MAIN ####
 def server():
     HTTP_PORT = 8800
+    proc.run([sys.executable, str(ROOT / "lights" / "gen_commands.py")], cwd=ROOT / "web", check=True)
     refresh_commands()
 
     ## web server
@@ -141,6 +157,10 @@ def server():
 
 if __name__ == "__main__":    
     # turn-on the worker thread
-    threading.Thread(target=worker, daemon=False).start()
-    server()
-    exit(0)
+    os.chdir(ROOT / "web")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    threading.Thread(target=worker, daemon=True).start()
+    try:
+        server()
+    finally:
+        stop_animation()
