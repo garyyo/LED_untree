@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+
+body {
+  /* font-family: "Lato", sans-serif; */
+}
+
+/* Add a black background color to the top navigation */
+.topnav {
+  position: fixed; 
+  background-color: #f3f3f3;
+  overflow: hidden;
+  display: block; 
+  width: 100%;
+
+}
+
+.main {
+  margin-left: 0px; /* Same width as the sidebar + left position in px */
+  font-size: 28px;  /* Increased text to enable scrolling */
+  padding: 40px 10px;
+  /* top: 180px; */
+  padding-top:160px 
+/*  margin-top:240px */
+
+}
+
+@media screen and (max-height: 450px) {
+  .sidenav {padding-top: 15px;}
+  .sidenav a {font-size: 18px;}
+}
+
+</style>
+</head>
+
+
+<script>
+  //code
+
+var doAction = function (action,message) {
+    var xmlhttp = new XMLHttpRequest();
+    xmlhttp.onreadystatechange = function() {
+      if (this.readyState == 4 && this.status == 200) {
+      }
+    };
+    if (message) { action += "?" + message ; }
+    xmlhttp.open("GET", action, true);
+    xmlhttp.send();
+}
+
+
+var refreshMeLoop = function () {
+    var xmlhttp = new XMLHttpRequest();
+    xmlhttp.onreadystatechange = function() {
+      if (this.readyState == 4 && this.status == 200) {
+        document.getElementById("topStatus").innerHTML = this.responseText;
+        // do it every 1000 ms
+        setTimeout(refreshMeLoop,1000);
+      }
+    };
+    xmlhttp.open("GET", "ajax.lst", true);
+    xmlhttp.send();
+}
+
+
+async function fetchCommandList() {
+    console.log("hello 2");
+    const response = await fetch("/cmdlst");
+    if (response.ok) {
+        var rsp = await response.json();
+        console.log("hello 3");
+        let s = "";
+        for (let x in rsp) {
+           s += "<a href=# onclick=doAction('cmdrun?"+ rsp[x][0] +"') >"+rsp[x][1]+"</a><br>"
+        }
+        console.log(rsp);
+        console.log("hello ");
+        document.getElementById("commadList").innerHTML = s;
+  }
+}
+
+refreshMeLoop();
+
+</script>
+
+<body onload="fetchCommandList()" >
+
+<div class="topnav" >
+<h1> <a href=# onclick="doAction('ABORT')"> Stop Ppocess </a> </h1>
+<h1 id=topStatus>/ place for program progress /</h1> 
+</div>
+
+
+<div class="main"  id=commadList >
+<h1> / place for test progress /</h1>
+<hr>
+<ul>
+
+<li><a href=# onclick="doAction('resetcnt')" >Reset Counter 2</a></li>
+
+<h2> Some random text here </h2>
+
+</ul>
+<hr>
+</div>  
+
+</body>
+</html> 

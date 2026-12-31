@@ -1,0 +1,11 @@
+.local-backups/
+.agents/
+.aws/
+.codex/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+treeLED/
+.idea/
+hardcopy.*

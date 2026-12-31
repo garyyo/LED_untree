@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1"  charset="utf-8">
+<style>
+
+body {
+	/* font-family: "Lato", sans-serif; */
+	color: white;
+	background-color: black;
+}
+
+/* Add a black background color to the top navigation */
+.topnav {
+		position: fixed; 
+		background-color: #f3f3f3;
+		overflow: hidden;
+		display: block; 
+		width: 100%;
+}
+
+.container {
+		margin-left: 0px; /* Same width as the sidebar + left position in px */
+		font-size: 28px;  /* Increased text to enable scrolling */
+}
+
+.command {
+		padding: 20px;
+		border: 1px solid white;
+		border-radius: 10px;
+		transition: 0.2s;
+		color: #eee;
+		text-decoration: none;
+}
+
+@media screen and (max-height: 450px) {
+	.sidenav {padding-top: 15px;}
+	.sidenav a {font-size: 18px;}
+}
+
+.top-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 20px;
+	margin-bottom: 20px;
+}
+
+.top-list .command {
+	flex: 1 1 calc(30%);
+	text-align: center;
+}
+
+.top-list .command:hover {
+	transform: translateY(10px);
+}
+
+.bottom-list {
+	display: flex;
+	flex-direction: column;
+	gap: 20px 40px;
+	overflow: hidden;
+}
+
+.bottom-list .command:hover {
+	transform: translateX(20px);
+}
+
+</style>
+</head>
+
+
+<script>
+	//code
+
+function doAction(action, message) {
+		var xmlhttp = new XMLHttpRequest();
+		xmlhttp.onreadystatechange = function() {
+			if (this.readyState == 4 && this.status == 200) {
+			}
+		};
+		if (message) { action += "?" + message ; }
+		xmlhttp.open("GET", action, true);
+		xmlhttp.send();
+}
+
+function runCommand(e){
+	doAction(`cmdrun?${this.dataset.classname}`)
+}
+
+async function fetchCommandList() {
+		const response = await fetch("/cmdlst");
+		if (response.ok) {
+			document.getElementById("commandList").innerHTML = ""
+
+			// read the json
+			var json_obj = await response.json();
+			
+
+			// reset the insides
+			for (let [classname, name, icon, desc, ...rest] of json_obj) {
+				let item = document.createElement("div")
+				
+				// basic props
+				item.className = "command"
+				item.dataset.classname = classname
+				item.textContent = `${icon} ${name}: ${desc}`
+				
+				// when click we send it to the server
+				item.addEventListener("click", runCommand)
+
+				// if it starts with a ! then we put it at the top for quick access
+				if(name[0] === "!"){
+					item.textContent = `${icon} ${name.slice(1)}`
+					document.getElementById("quick-access").appendChild(item)
+				} else {
+					
+					document.getElementById("commandList").appendChild(item)
+					// s += `<div class=\"command\"> <a href=# onclick=doAction('cmdrun?${classname}')> ${icon} ${name}: ${desc} </a> </div>`
+				}
+			}
+	}
+}
+
+// function refreshMeLoop() {
+// 		var xmlhttp = new XMLHttpRequest();
+// 		xmlhttp.onreadystatechange = () => {
+// 			if (this.readyState == 4 && this.status == 200) {
+// 				document.getElementById("topStatus").innerHTML = this.responseText;
+// 				// do it every 1000 ms
+// 				setTimeout(refreshMeLoop,1000);
+// 			}
+// 		};
+// 		xmlhttp.open("GET", "ajax.lst", true);
+// 		xmlhttp.send();
+// }
+
+//refreshMeLoop();
+
+</script>
+
+<body onload="fetchCommandList()">
+	<div class="container">
+        <div id="quick-access" class="top-list">
+			<div class="stop command" onclick="doAction('ABORT');"> 🛑 Stop Process </div>
+        </div>
+		<div id=commandList class="bottom-list"> Loading, Please Wait. </div>
+	</div>
+</body> 
+</html> 
+	
