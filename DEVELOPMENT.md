@@ -9,10 +9,13 @@ Review changes in VS Code Source Control or with `git diff` from the root.
 Code, data snapshots, existing media, documentation and sync tooling are
 versioned together. Python caches, environments and terminal logs are ignored.
 
-The former HTTP Git metadata, including its staged state, is preserved locally
-in `.local-backups/http-server.git` (ignored and never deployed). Its separate
-history was not merged; its current application files are now ordinary files
-in this repository. Neither repository on the Pi was changed.
+The former HTTP Git metadata has been removed locally. Its separate history
+was not merged; its application files are tracked directly in this repository.
+Neither repository on the Pi was changed.
+
+The local branch is `main`. GitHub has not been changed or pushed to; the old
+`origin/master` tracking association was cleared. When ready to publish, use
+`git push -u origin main`, then change the default branch on GitHub separately.
 The supplied commands CSV attachment matches the imported web commands CSV;
 the attachment was not modified.
 
