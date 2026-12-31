@@ -71,7 +71,6 @@ def main():
 
                     # tell the client we are done changing the light.
                     conn.sendall(bytes("done", 'utf-8'))
-                    pass
                 except ValueError as e:
                     print(e)
 

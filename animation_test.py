@@ -1,4 +1,4 @@
-#!/home/pi/.virtualenvs/rpi_led_string/bin/python
+#!/home/pi/LED_tests/treeLED/bin/python3
 import csv
 import os
 import numpy as np
@@ -11,8 +11,12 @@ import inspect
 import rpi_ws281x
 from rpi_ws281x import PixelStrip
 from rpi_ws281x import Color
+import snoop
+import socket
+import pickle
 
 import pattern_containers
+from gen_commands import gen_csv
 
 to_csv_kwargs = {"index": False, "quoting": csv.QUOTE_NONNUMERIC, "encoding": "utf-8"}
 
@@ -35,7 +39,7 @@ command_line_class_options = "\n\t".join(command_line_classes.keys())
 
 
 def rgb_255(rgb):
-    return (
+    return int(
             (int(rgb[0] * 255) << 16) +
             (int(rgb[1] * 255) << 8) +
             (int(rgb[2] * 255))
@@ -113,7 +117,32 @@ def initialize(args, strip):
     return effect_container, coords
 
 
+def send_list(client_socket, int_list):
+    try:
+        # Serialize the list using pickle
+        serialized_data = pickle.dumps(int_list)
+
+        # Send the length of the serialized data first
+        data_length = len(serialized_data)
+        client_socket.sendall(data_length.to_bytes(4, 'big'))  # Send length as 4 bytes
+
+        # Send the actual serialized data
+        client_socket.sendall(serialized_data)
+        # print(f"Sent: {int_list}")
+    except Exception as e:
+        print(f"An error occurred: {e}")
+
+
 def animate(strip, effect_container, fps_counter, brightness_multiplier):
+    if strip is None:
+        # Create a socket object
+        client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+
+        # Connect to the server
+        host = '127.0.0.1'  # Localhost
+        port = 65432        # Port used by the server
+        client_socket.connect((host, port))
+
     real_time_start = time.time()
     start_time = time.time()
     last_time = time.time()
@@ -135,45 +164,23 @@ def animate(strip, effect_container, fps_counter, brightness_multiplier):
                 program_time = time.time() - start_time
                 real_time = time.time()
 
+            # get the exact value of the colors from the animation container
             colors = effect_container(delta_time=delta_time, program_time=program_time, real_time=real_time)
 
-            for i, color in enumerate(colors):
-                # todo: figure out how to implement the brightness multiplier
-                strip.setPixelColor(i, rgb_255(color))
-                pass
-            strip.show()
+            # get the 3 byte int version (smaller to send ig)
+            color_ints = np.apply_along_axis(rgb_255, 1, colors).tolist()
+            # todo: figure out how to implement the brightness multiplier
+
+            if strip is not None:
+                for i, color in enumerate(color_ints):
+                    strip[i] = color
+                strip.show()
+            else:
+                send_list(client_socket, color_ints)
+
         if fps_counter:
             print(n / (time.time() - t0))
             t0 = time.time()
-
-
-def gen_csv():
-    cwd = os.getcwd()
-    commands = [
-        {
-            "name": name,
-            "desc": obj.desc,
-            "command": f"{cwd}/animation_test.py -c -o {name}"
-        }
-        for name, obj in inspect.getmembers(pattern_containers)
-        if
-        inspect.isclass(obj)
-        and issubclass(obj, pattern_containers.AnimationContainer)
-        and not issubclass(obj, pattern_containers.AnimationSequencer)
-    ]
-    commands += [
-        {
-            "name": name,
-            "desc": f"Animation sequence {name}",
-            "command": f"{cwd}/animation_test.py -c -f {name}"
-        }
-        for name, obj in inspect.getmembers(pattern_containers)
-        if inspect.isfunction(obj)
-        and name.split("_")[-1] == "sequence"
-    ]
-    pd.DataFrame(commands).to_csv("commands.csv", **to_csv_kwargs)
-
-    print("commands generated and stored in \"commands.csv\"")
 
 
 def get_args():
@@ -181,7 +188,12 @@ def get_args():
     parser = argparse.ArgumentParser(description="Play some cool effects on your ws281x lights!")
     parser.add_argument("--coords", required=False, default="final_coords.csv", help="Specify a set of coordinate. Defaults to final_coords.csv in current working directory.")
     parser.add_argument("-f", "--function", default=None, required=False, help="Choose an animation function to play, check the source code for details")
-    parser.add_argument("-o", "--object", default=None, required=False, help="Choose an animation object to play, check the source code for details", choices=command_line_classes.keys(), metavar='ANIMATIONCLASS')
+    o_choices = command_line_classes.keys()
+    new_line_o_choice = " "
+    parser.add_argument("-o", "--object", default=None, required=False, 
+        help=f"Choose an animation object to play: {new_line_o_choice}{new_line_o_choice.join(o_choices)}", 
+        choices=o_choices, metavar='ANIMATIONCLASS'
+        )
 
     parser.add_argument("--function_options", help="Print out available functions for '-f'", action="store_true")
     parser.add_argument("--gen_csv", help="Generate the CSV file for the server", action="store_true")
@@ -189,6 +201,7 @@ def get_args():
     parser.add_argument("-a", "--audio", required=False)
     parser.add_argument("--fps", default=False, required=False, action="store_true")
     parser.add_argument("-c", "--clear", required=False, action="store_true")
+    parser.add_argument("-s", "--socket", help="use sockets test", required=False, action="store_true")
     parser.add_argument("-b", "--brightness", required=False, default="1", help="value from (0, 1] for a brightness multiplier, to make it less bright.")
 
     # read arguments
@@ -208,9 +221,13 @@ def get_args():
 def main():
     args = get_args()
 
-    # Create PixelStrip object with appropriate configuration.
-    strip = PixelStrip(**STRIP_CONFIG)
-    strip.begin()
+    # anton: make this less confusing
+    strip = None
+    if not args.socket:
+        # Create PixelStrip object with appropriate configuration.
+        strip = PixelStrip(**STRIP_CONFIG)
+        strip.begin()
+
     effect_container, coords = initialize(args, strip)
 
     # play the actual animation

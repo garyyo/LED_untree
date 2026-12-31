@@ -1,4 +1,5 @@
 import datetime
+import time
 import random
 from dataclasses import dataclass, field
 from typing import Type
@@ -6,10 +7,15 @@ from typing import Type
 import numpy as np
 import pandas as pd
 import matplotlib
+import noise
+
+import snoop
 
 
 class AnimationContainer:
-    desc: str = "A default description"
+    name: str = "!Turn Off"
+    icon: str = "🌙"
+    desc: str = "Turns everything off"
 
     def __init__(self, coords: np.ndarray, loop_time=10, num_cycles=1):
         self.coords = coords
@@ -17,6 +23,13 @@ class AnimationContainer:
         self.loop_time = loop_time
         self.num_cycles = num_cycles
         self.internal_time = 0
+
+        # for the noise generator
+        self.noise_octaves = 1
+        self.noise_repeat = 1024
+
+        # to randomly offset each light by a random amount
+        self.random_offset = np.random.random(self.num_lights)
         pass
 
     @staticmethod
@@ -51,24 +64,68 @@ class AnimationContainer:
         # maybe change this to extract or only accept the 3 times?
         return self.animate(delta_time, program_time, real_time, **kwargs)
 
-    # Turns off and exits
+    # Turns off the lights
     # the standard things passed into the animate method are:
     #   delta_time: time since last frame in seconds (needed for anything that just tracks state)
     #   program_time: time since program start in seconds (needed for animations that ignore state and completely recalc from time)
     #   real_time: unix timestamp in seconds (needed for new year countdown)
     def animate(self, delta_time, program_time, real_time, **kwargs):
-        # not sure why we make this 1d at first
-        hsv_colors = np.tile([0, 0, 0], [self.num_lights, 1])
-
-        # since it is 1d and in hsv, the hsv_to_rgb currently converts from hsv 1d to rgb:(num_lights, 3)
-        colors = self.hsv_to_rgb_old(hsv_colors, self.num_lights)
-
         return np.zeros((self.num_lights, 3))
+    
+    # cool helper functions
+    @staticmethod
+    def fade_profile_poly_approx(x):
+        # to adjust in https://www.desmos.com/calculator :
+        # f\left(x\right)\ =\ -h(a(xi+g)^{2}-b(xi+g)+c)^{2}+d
 
+        # values found experimentally
+        a = 0.9
+        b = 2.3
+        c = 0.7
+        d = 1
+        g = -0.029
+        h = 1.7
+        i = 1.2543
+        return np.clip(-h * (a * (x * i + g)**2 - b * (x * i + g) + c)**2 + d, 0, 1)
+    
+    def noise_1d(self, scroll=0):
+        # see https://github.com/caseman/noise
+        # an attempt to explain what is going on:
+        # 1. for each light there is a random offset (0 to 1 value) irrespective of its position
+        # 2. that random offset is then scrolled,, and looped by the noise_repeat (set to 1 for math convenience)
+        # 3. also the octave and repeat are set for the noise function. 
+        #    no idea why I need to manually loop the values AND set the repeat here
+        # 4. then the value range is shifted to 0-1 since negative numbers can mess things up
+        output = np.array([
+            noise.pnoise1(
+                (self.random_offset[light] * self.noise_repeat + scroll) % self.noise_repeat, 
+                octaves=self.noise_octaves,
+                repeat=self.noise_repeat,
+            )
+            for light in range(self.num_lights)
+        ])
+        # normalize to a (0,1) range instead of (-1,1)
+        return (output + 1) / 2
+    
+    def noise_3d(self, scroll=0):
+        output = np.array([
+            noise.pnoise3(
+                x, (y + scroll) % self.noise_repeat, z, 
+                octaves=self.noise_octaves,
+                repeatx=self.noise_repeat,
+                repeaty=self.noise_repeat,
+                repeatz=self.noise_repeat,
+            )
+            for x, y, z in self.coords
+        ])
+        # normalize to a (0,1) range instead of (-1,1)
+        return (output + 1) / 2
     pass
 
 
 class SweepAnimation(AnimationContainer):
+    name: str = "Sweep"
+    icon: str = "🧹"
     desc: str = "Turns on the lights in a sweeping motion, using a random color, and in a random direction"
 
     def __init__(self, coords: np.ndarray, loop_time=6, num_cycles=2, sweep_ratio=.5, initial_direction=None, initial_hue=None, randomize_hue=True, randomize_direction=True):
@@ -115,6 +172,8 @@ class SweepAnimation(AnimationContainer):
         # breakpoint()
         brightness = np.where(brightness == 1, 0, brightness)
 
+        brightness = self.fade_profile_poly_approx(1 - brightness)
+
         hsv = np.stack([
             np.ones(self.num_lights) * self.hue,
             np.ones(self.num_lights),
@@ -134,7 +193,10 @@ class SweepAnimation(AnimationContainer):
 
 
 class TurningSweepAnimation(SweepAnimation):
+    name: str = "Turning Sweep"
+    icon: str = "🧹"
     desc: str = "Turns on the lights in a sweeping motion, using a random color, and in two lerp'd random directions!"
+
 
     def __init__(self, coords: np.ndarray, loop_time=6, num_cycles=2, sweep_ratio=.5, initial_direction=None, initial_direction_2=None, initial_hue=None, randomize_hue=True, randomize_direction=True):
         super().__init__(coords, loop_time, num_cycles, sweep_ratio, initial_direction, initial_hue, randomize_hue, randomize_direction)
@@ -177,16 +239,58 @@ class TurningSweepAnimation(SweepAnimation):
 
 
 class SimpleConfettiAnimation(AnimationContainer):
-    desc: str = "Ugly confetti, as confetti is"
+    name: str = "Confetti (Simple)"
+    icon: str = "🎉"
+    desc: str = "Random Lights"
+
     def animate(self, delta_time, program_time, real_time, **kwargs):
         np.random.seed(int(program_time*2))
         return np.random.random((self.num_lights, 3))
 
 
+class NormalConfettiAnimation(AnimationContainer):
+    name: str = "Confetti (Normal)"
+    icon: str = "🎊"
+    desc: str = "Random Brightness of Lights"
+
+    def animate(self, delta_time, program_time, real_time, **kwargs):
+        np.random.seed(int(program_time*2))
+
+        hsv = np.stack([
+            np.ones(self.num_lights) * .3,
+            np.ones(self.num_lights) * .7,
+            np.random.random(self.num_lights),
+        ], axis=1)
+        return matplotlib.colors.hsv_to_rgb(hsv)
+
+
+class ComplexConfettiAnimation(AnimationContainer):
+    name: str = "Confetti (Complex)"
+    icon: str = "✨"
+    desc: str = "Smoothly Changing Random Lights"
+
+    def animate(self, delta_time, program_time, real_time, **kwargs):
+
+        hsv = np.stack([
+            # np.random.random(self.num_lights),
+            # np.ones(self.num_lights) * real_time % 1,
+            self.noise_1d(real_time / np.pi),
+
+            # self.noise_1d(real_time / np.e) / 5 + .8,
+            np.ones(self.num_lights) * .8,
+
+            self.noise_3d(real_time*2) / 2 + .5,
+        ], axis=1)
+        return matplotlib.colors.hsv_to_rgb(hsv)
+
+
 # todo: select some percentage (~5-15%) of a random set of points at some rate (~seconds) and fade those in and out with some frequency (~second)
 #  potentially add in an overlap between periods, and offset the points randomly so they dont happen at all the same time if you dont want them to.
 class FireflyAnimation(AnimationContainer):
-    desc: str = "Firefly: it does fireflies!"
+    name: str = "Firefly"
+    icon: str = "🌟"
+    desc: str = "it does fireflies!"
+
 
     def __init__(self, coords: np.ndarray, p_spawn: float = 0.07):
         super().__init__(coords)
@@ -259,6 +363,8 @@ class FireFly:
 
 
 class SupernovaAnimation(AnimationContainer):
+    name: str = "Supernova"
+    icon: str = "💥"
     desc: str = "A sky full of stars disappearing"
 
     def __init__(self, coords: np.ndarray, loop_time=72, num_cycles=1):
@@ -336,7 +442,9 @@ class SupernovaAnimation(AnimationContainer):
 
 
 class CountdownAnimation(AnimationContainer):
-    desc = "itsa countdown!"
+    name: str = "Countdown"
+    icon: str = "⏳"
+    desc = "its a countdown!"
 
     def __init__(self, coords: np.ndarray, loop_time=10, num_cycles=1):
         super().__init__(coords, loop_time, num_cycles)
@@ -366,6 +474,8 @@ class CountdownAnimation(AnimationContainer):
 
 
 class FireAnimation(AnimationContainer):
+    name: str = "!Fire"
+    icon: str = "🔥"
     desc: str = "A pleasing gently flickering fire animation"
 
     def animate(self, delta_time, program_time, real_time, **kwargs):
@@ -376,11 +486,28 @@ class FireAnimation(AnimationContainer):
         cycle_1 = (np.sin(self.internal_time) + 1) / 2
         cycle_2 = (np.sin(np.e * 2 * self.internal_time) + 1) / 2
         cycle_3 = (np.sin(3 * self.internal_time + 4 * angle) + 1) / 2
+        
+        # debug values
+        # cycle_1 = 1 / 2
+        # cycle_2 = 1 / 2
+        # cycle_3 = 1 / 2
 
         brightness = np.power(y, 2.5 * cycle_1 + 0.5 * cycle_2 + 0.5 * cycle_3)
 
+        # noise gives values for all lights in (0,1)
+        # add several overlapping perlin 1d noise things together
+        # this is the max value (unlikely to be 0 due to multiple noises added together)
+        flicker = self.noise_1d(real_time) * .7 + self.noise_1d(real_time * 2 + 10) * .3
+
+        # perlin noise to act as little sparks
+        # this is the min value, and is explicitly shifted to give more off time and clipped
+        sparks = np.clip(self.noise_1d(real_time + 20) * 0.05 - 0.025, 0, 1)
+
+        hue = 0.01 + 0.05 * brightness
+        brightness = np.clip(brightness, sparks, flicker)
+
         hsv = np.stack([
-            0.01 + 0.05 * brightness,
+            hue,
             np.ones(self.num_lights) * 0.9,
             brightness
         ], axis=1)
@@ -388,7 +515,10 @@ class FireAnimation(AnimationContainer):
 
 
 class RainbowFillAnimation(AnimationContainer):
+    name: str = "Rainbow Fill"
+    icon: str = "🌈"
     desc: str = "Makes all the lights turn on and cycle through rainbow colors"
+
     def animate(self, delta_time, program_time, real_time, **kwargs):
         hue = (program_time/10) % 1
         hsv = np.stack([
@@ -400,6 +530,8 @@ class RainbowFillAnimation(AnimationContainer):
 
 
 class RainAnimation(AnimationContainer):
+    name: str = "Rain"
+    icon: str = "💧"
     desc: str = "Makes it rain"
 
     def __init__(self, coords: np.ndarray, p_spawn: float=0.07, speed: float=15.0):
@@ -407,14 +539,15 @@ class RainAnimation(AnimationContainer):
         self.p_spawn = p_spawn
         self.speed = speed
         self.sequences: list[RainDropSequence] = []
-        self.lines: list[list[int]] = [[]]
+        self.lines: list[list[int]] = []
         self.setup_lines()
 
     def setup_lines(self):
         idx_list = [[0,49],[99,50],[100, 149],[199, 150],[200, 249],[299, 250],[300, 349],[399,350]]
         idx_list = [list(reversed(l)) for l in idx_list]
         for pair in idx_list:
-            self.lines.append(np.arange(pair[0], pair[1], 1 if pair[1] > pair[0] else -1))
+            direction = 1 if pair[1] > pair[0] else -1
+            self.lines.append(np.arange(pair[0], pair[1] + direction, direction))
 
     def exp_gauss_linv_profile(self, n_idx: int, t: float, v: float, tau: float):
         x = np.arange(n_idx)
@@ -486,6 +619,7 @@ class RainAnimation(AnimationContainer):
 
         return matplotlib.colors.hsv_to_rgb(np.stack(list(brightness_dict.values()), axis=1).T)
 
+
 class RainDropSequence:
 
     def __init__(self, indices: list[int], profile, max_t: float, max_brightness = 0.8, hue: float = 0.0, saturation: float = 0.0):
@@ -507,7 +641,273 @@ class RainDropSequence:
         x_t = self.profile(self.n_indices, self.t)
         return {i: (self.hue, self.saturation, v*self.max_brightness) for i, v in zip(self.indices, x_t)}
 
+
+# class TreeGoSpinny(AnimationContainer):
+#     desc: str = "🕷️"
+#     def __init__(self, *args, **kwargs):
+#         super().__init__(*args, **kwargs)
+#         self.coords -= self.coords.mean(axis=0)
+#         self.hue = (np.arctan2(self.coords[:, 2], self.coords[:, 0]) + np.pi) / (2 * np.pi)
+#         # print(self.coords.max(axis=0), self.coords.min(axis=0))
+#         # self.hue = 0
+#         # self.hue = np.ones(self.num_lights) * .8
+#         self.angle = 0
+#         self.angles = np.degrees(np.arctan2(self.coords[:, 2], self.coords[:, 0]))
+
+#     def animate(self, delta_time, program_time, real_time, **kwargs):
+#         # self.brightness += 0.005
+#         # self.brightness[self.brightness > 1] = 0
+#         # self.hue = 0 if self.hue >1 else self.hue + 0.001
+
+#         # self.hue += .0001
+#         # self.hue
+#         brightness = np.ones(self.num_lights) * 0.8
+#         # brightness[(self.angles % 360) < self.angle] = 0
+#         # brightness[(self.angles % 360) > (self.angle + 45) % 360] = 0
+#         self.hue[((self.angles % 360) > self.angle) & ((self.angles % 360) < (self.angle + 1) % 360)] += .2
+#         self.angle = (self.angle + 1) % 360
+        
+
+#         self.hue[self.hue > 1] -= 1
+
+#         hsv = np.stack([
+#             # np.ones(self.num_lights) * self.hue,
+#             self.hue,
+#             np.ones(self.num_lights) * .7,
+#             brightness
+#         ], axis=1)
+#         return matplotlib.colors.hsv_to_rgb(hsv)
+
+
+# class Spotlight(AnimationContainer):
+#     desc = 'OwO'
+#     def __init__(self, coords, loop_time=10, num_cycles=1):
+#         coords += 0.5
+#         super().__init__(coords, loop_time, num_cycles)
+#         self.pos = np.array([.5]*3)
+#         self.direction = np.random.normal(size=3)
+#         self.direction /= np.linalg.norm(self.direction)
+#     def animate(self, delta_time, program_time, real_time, **kwargs):
+#         self.pos += self.direction * .01
+#         self.direction[self.pos < 0 | self.pos > 1] *= -1
+#         self.pos[self.pos < 0] *= -1
+#         self.pos[self.pos > 1] = 2 - self.pos[self.pos > 1]
+#         brightness = np.linalg.norm(self.coords - self.pos, axis=1) ** 2
+#         hsv = np.stack([
+#             np.ones(self.num_lights) * .3,
+#             np.ones(self.num_lights) * .7,
+#             brightness,
+#         ], axis=1)
+#         return matplotlib.colors.hsv_to_rgb(hsv)
+    
+
+# class Spotlight2(AnimationContainer):
+#     desc = 'OwO2'
+#     def __init__(self, coords, loop_time=10, num_cycles=1):
+#         coords -= 0.5
+#         super().__init__(coords, loop_time, num_cycles)
+#         self.pos = np.array([.5]*3)
+#         self.direction = np.random.normal(size=3)
+#         self.direction /= np.linalg.norm(self.direction)
+
+#     def animate(self, delta_time, program_time, real_time, **kwargs):
+#         self.pos += self.direction * .01
+#         self.direction[self.pos < 0 | self.pos > 1] *= -1
+#         self.pos[self.pos < 0] *= -1
+#         self.pos[self.pos > 1] = 2 - self.pos[self.pos > 1]
+#         brightness = np.linalg.norm(self.coords - self.pos, axis=1) ** 2
+#         hsv = np.stack([
+#             np.ones(self.num_lights) * .3,
+#             np.ones(self.num_lights) * .7,
+#             brightness,
+#         ], axis=1)
+#         return matplotlib.colors.hsv_to_rgb(hsv)
+    
+
+class NearestNeighbour(AnimationContainer):
+    name: str = "Sphere Waves"
+    icon: str = "🔵"
+    desc: str = "an expanding sphere in the tree"
+    
+    def __init__(self, coords: np.ndarray, loop_time=60, num_cycles=1):
+        super().__init__(coords, loop_time, num_cycles)
+        # we want to take a light, and turn it on to some random color
+        self.restart()
+        pass
+    
+    # @snoop
+    def animate(self, delta_time, program_time, real_time, **kwargs):
+        if len(self.on_lights) == self.num_lights + 80:
+            self.restart()
+    
+        brightness = np.zeros(self.num_lights)
+        
+        last_light = self.on_lights[0]
+        
+        # find the nearest light that isnt already on
+        # distances = np.linalg.norm(self.coords - self.coords[last_light], axis=1)
+        distances = np.linalg.norm(self.coords - self.coords[last_light], axis=1)
+        distances[self.on_lights] = np.inf
+        new_point = np.argmin(distances)
+            
+        on_lights = np.append(self.on_lights, new_point)
+        self.on_lights = on_lights 
+        
+        # set the brightness to also fade out
+        brightness[self.on_lights[-50:400]] = [(i/len(self.on_lights[-50:])) for i, _ in enumerate(self.on_lights[-50:400])]
+
+        hsv = np.stack([
+            np.ones(self.num_lights) * self.hue,
+            np.ones(self.num_lights),
+            brightness
+        ], axis=1)
+        
+        # self.on_lights = self.on_lights[-399:]
+        return matplotlib.colors.hsv_to_rgb(hsv)
+        
+    def restart(self):
+        self.hue = np.random.rand()
+        self.on_lights = np.array([np.random.randint(self.num_lights)])
+    
+    pass
+
+
+class NearestNeighbourCosineDist(AnimationContainer):
+    name: str = "Circle Waves"
+    icon: str = "⭕"
+    desc: str = "makes waves on the surface of the tree"
+    
+    def __init__(self, coords: np.ndarray, loop_time=60, num_cycles=1):
+        super().__init__(coords, loop_time, num_cycles)
+        # we want to take a light, and turn it on to some random color
+        scale_factor = 3
+        self.coords[:, 1] *= scale_factor
+        self.restart()
+        pass
+    
+    # @snoop
+    def animate(self, delta_time, program_time, real_time, **kwargs):
+        if len(self.on_lights) == self.num_lights + 80:
+            self.restart()
+    
+        brightness = np.zeros(self.num_lights)
+        
+        last_light = self.on_lights[0]
+        
+        # find the nearest light that isnt already on
+        # distances = cosine_distances(self.coords, self.coords[last_light].reshape(1, -1)).flatten()
+        distances = self.cosine_distance_from_point(self.coords, last_light)
+        distances[self.on_lights] = np.inf
+        new_point = np.argmin(distances)
+            
+        on_lights = np.append(self.on_lights, new_point)
+        self.on_lights = on_lights 
+        
+        # set the brightness to also fade out
+        brightness[self.on_lights[-50:400]] = [(i/len(self.on_lights[-50:])) for i, _ in enumerate(self.on_lights[-50:400])]
+
+        hsv = np.stack([
+            np.ones(self.num_lights) * self.hue,
+            np.ones(self.num_lights),
+            brightness
+        ], axis=1)
+        
+        # self.on_lights = self.on_lights[-399:]
+        return matplotlib.colors.hsv_to_rgb(hsv)
+        
+    def restart(self):
+        self.hue = np.random.rand()
+        self.on_lights = np.array([np.random.randint(self.num_lights)])
+
+    @staticmethod
+    def cosine_distance_from_point(coords, last_light_index):
+        # Dot product between all points and the last_light
+        dot_product = np.dot(coords, coords[last_light_index])
+        
+        # Norms of all points and last_light
+        norms = np.linalg.norm(coords, axis=1) * np.linalg.norm(coords[last_light_index])
+        
+        # Cosine similarity
+        cosine_similarity = dot_product / norms
+        
+        # Convert cosine similarity to cosine distance
+        cosine_distance = 1 - cosine_similarity
+        
+        return cosine_distance
+    
+    pass
+
+
+class SpinSweep(AnimationContainer):
+    name: str = "Spin Sweep"
+    icon: str = "🌀"
+    desc: str = "Sweeps in a circle"
+
+    def __init__(self, coords: np.ndarray, loop_time=6, num_cycles=1):
+        super().__init__(coords, loop_time, num_cycles) 
+        # move the coords to the 1st octant
+        self.coords -= 0.5
+        pass
+
+    @staticmethod
+    def angle(coord):
+        x, y = coord 
+        theta = np.arctan2(y, x)
+        return theta
+
+    def animate(self, delta_time, program_time, real_time, **kwargs):
+        x_z = np.delete(self.coords, 1, axis=1)
+        y = self.coords[:,1] # + 0.5
+        angle = np.apply_along_axis(self.angle, axis=1, arr=x_z)
+
+        # curl the sweep around the tree
+        curl = y
+        # make it curl more on the bottom (closer to 0) and less on the top (closer to 1)
+        # curl = np.pow(curl, 2)
+        # curl 3 times around the tree
+        curl = curl * 3 * np.pi
+
+        # how fast should it spin 
+        spin_amount = -program_time / 2
+
+        # add them all together, normalize from a [-pi,pi) to a [-0.5,0.5) then mod to a repeating [0,1) range
+        brightness = ((angle + curl + spin_amount) / (2 * np.pi)) % 1
+        # stretch it out to a -1,1 range
+        brightness = brightness * 2 - 1
+        # set anything negative to 0 for the trailing bit of dark (and also reverse the direction with that 1-brightness to make the next step nicer)
+        brightness = np.clip(1-brightness, 0, 1)
+
+        # the leading edge turns on too harshly so fade it in and slowly fade out
+        brightness = self.fade_profile_poly_approx(brightness)
+
+        # change the hue slowly
+        hue = (program_time/100) % 1
+
+        # flicker stuff
+        # flicker_damper = 0.1
+        # flicker = self.noise_1d(real_time*2) 
+        # flicker = flicker * flicker_damper
+        # brightness = np.clip(brightness - flicker, 0, brightness)
+        
+        hsv = np.stack([
+            np.ones(self.num_lights) * hue,
+            # np.ones(self.num_lights) * 0,
+            # np.ones(self.num_lights) * .66,
+
+            # np.ones(self.num_lights) * .94,
+            # np.ones(self.num_lights) * .94,
+            np.ones(self.num_lights) * .6,
+            
+            # brightness * .8,
+            # brightness * .8,
+            brightness * .4,
+        ], axis=1)
+        return matplotlib.colors.hsv_to_rgb(hsv)
+
+
 # region sequencing
+# A SequenceItem represents an uninstatiated AnimationContainer and related timing info. 
+# Basically it can be passed around freely without running the init function.
 @dataclass
 class SequenceItem:
     animation: Type[AnimationContainer]
@@ -519,6 +919,7 @@ class SequenceItem:
     reset_state: bool = False
 
 
+# A SequenceItem represents an instatiated AnimationContainer. 
 @dataclass
 class SequenceInstance:
     animation: AnimationContainer
@@ -528,12 +929,20 @@ class SequenceInstance:
     seed: int
     offset: float
     reset_state: bool
+# anton: I am not entirely sure why it was written this way, seems odd to have two classes do basically the same thing, 
+#   especially when the Item is turned into an Instance right as the sequencer begins. Perhaps this needs simplifying...
 
 
+# The AnimationSequencer works in two ways:
+# 1. Either play a set of sequences, in the order that they have been specified, on loop forever (aka sequenced animations)
+# 2. Or interrupt that loop temporarily to play an animation at a specified time  (aka scheduled animations)
+# Note that scheduled animations will only play once, and only at their scheduled times. If you want to play multiple of 
+# the same animation it must be scheduled multiple times.
 class AnimationSequencer(AnimationContainer):
     def __init__(self, coords: np.ndarray, loop_time=10, sequence=(), does_loop=True):
         super().__init__(coords, loop_time, len(sequence))
 
+        # Instantiate all the sequence items
         self.sequence_list = [
             SequenceInstance(
                 item.animation(coords, **item.kwargs),
@@ -548,6 +957,7 @@ class AnimationSequencer(AnimationContainer):
         ]
 
         # build the data structures to calculate which one goes at what time
+        # anton: the design of these dicts needs to be AT LEAST named tuple'd, if not data classed. This is unreadable.
         self.sequenced_times = {}
         self.scheduled_times = {}
         self.total_duration = 0
@@ -566,7 +976,7 @@ class AnimationSequencer(AnimationContainer):
             self.sequenced_times[i][1] = last_i
             last_i = i
 
-        # update the scheduled times, so they know where to pick back up
+        # update the scheduled_times, so they know where to pick back up
         for i in self.scheduled_times.keys():
             last_i = self.first_sequenced_index
             for found_index in range(i+1, len(self.sequence_list)):
@@ -577,7 +987,6 @@ class AnimationSequencer(AnimationContainer):
 
         # the time relative to the start of the entire sequence, resetting when the sequence loops
         self.sequenced_time = 0
-        self.break_me = False
         pass
 
     def animate(self, delta_time, program_time, real_time, **kwargs):
@@ -655,7 +1064,16 @@ class AnimationSequencer(AnimationContainer):
 
 def str_time(str_date):
     return datetime.datetime.strptime(str_date, '%d/%m/%y %H:%M:%S %z').timestamp()
-    pass
+
+
+def str_time2(str_date):
+    return datetime.datetime.strptime(str_date, '%d/%m/%y %H:%M:%S %z')
+
+
+def next_new_year():
+    now = datetime.datetime.now()
+    return datetime.datetime(year=now.year + 1, month=1, day=1)
+
 
 
 def new_year_sequence(coords, **kwargs):
@@ -663,19 +1081,18 @@ def new_year_sequence(coords, **kwargs):
     # green = 1/3
     # blue = 2/3
     # newyear = 1704085200
-    newyear = str_time("01/01/24 00:00:00 -0500")
+    newyear = next_new_year()
+    current_year = newyear.year - 2001
+    newyear = str_time(f"01/01/{current_year+1} 00:00:00 -0500")
     second = 1
     minute = 60 * second
     hour = 60 * minute
     day = hour * 24
 
-    # debug, remove for the real one
-    # newyear -= day
-    # newyear = str_time("31/12/23 09:09:00 -0500")
-    # print(newyear)
-
     sequence = AnimationSequencer(coords, **kwargs, sequence=[
         # SequenceItem(SimpleConfettiAnimation, 2, time.time() + 1),
+        # The fire animation here plays continuously, despite the short duration time. 
+        # This is because its not reset between runs, and it exclusively uses self.internal_time to animate itself.
         SequenceItem(FireAnimation, 5 * second),
         SequenceItem(SupernovaAnimation, hour - 10 * second, newyear - hour, {"loop_time": hour - 10 * second}),
         SequenceItem(CountdownAnimation, 10 * second, newyear - 10 * second, {"loop_time": 10 * second}),
@@ -690,10 +1107,33 @@ def new_year_sequence(coords, **kwargs):
         # SequenceItem(SweepAnimation, 12, kwargs={"sweep_ratio": .4}),
         # SequenceItem(SweepAnimation, math.inf)
     ] + [
-        SequenceItem(TurningSweepAnimation, 12 * second, str_time(f"31/12/23 {hour}:00:00 -0500"))
+        SequenceItem(TurningSweepAnimation, 12 * second, str_time(f"31/12/{current_year} {hour}:00:00 -0500"))
         for hour in range(10, 22)
     ])
 
+    return sequence
+
+
+def day_sequence(coords, **kwargs):
+    second = 1
+    minute = 60 * second
+    hour = 60 * minute
+    day = hour * 24
+
+    now = datetime.datetime.now()
+    today = now.day
+    month = now.month
+    current_year = now.year - 2000
+    print(f"{today}/{month}/{current_year}", str_time2(f"{today}/{month}/{current_year} 1:00:00 -0500").strftime("%Y-%m-%d %H:%M:%S"))
+
+    tz_offset = -time.timezone // 3600
+    
+    sequence = AnimationSequencer(coords, **kwargs, sequence=[
+        SequenceItem(FireAnimation, 5 * second),
+    ] + [
+        SequenceItem(SweepAnimation, 12, str_time(f"{today}/{month}/{current_year} {hour}:00:00 -0500"), kwargs={"sweep_ratio": .1, "loop_time": 12})
+        for hour in range(0, 24)
+    ])
     return sequence
 
 
