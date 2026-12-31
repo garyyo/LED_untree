@@ -13,9 +13,10 @@ The former HTTP Git metadata has been removed locally. Its separate history
 was not merged; its application files are tracked directly in this repository.
 Neither repository on the Pi was changed.
 
-The local branch is `main`. GitHub has not been changed or pushed to; the old
-`origin/master` tracking association was cleared. When ready to publish, use
-`git push -u origin main`, then change the default branch on GitHub separately.
+The local branch is `main` and tracks `origin/main`; the reorganization has
+been pushed to GitHub. This checkout uses the SSH remote
+`git@github.com:garyyo/LED_untree.git`. GitHub's default-branch setting has not
+been changed as part of this setup.
 The supplied commands CSV attachment matches the imported web commands CSV;
 the attachment was not modified.
 
