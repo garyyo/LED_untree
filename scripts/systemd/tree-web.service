@@ -1,0 +1,19 @@
+[Unit]
+Description=Christmas tree web controls
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# The existing GPIO launcher requires root and acquires the hardware lock.
+User=root
+WorkingDirectory=/home/pi/tree-pi
+ExecStart=/bin/bash /home/pi/tree-pi/scripts/run.sh web
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=10
+KillMode=control-group
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

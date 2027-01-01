@@ -44,10 +44,40 @@ bash scripts/run.sh generate-commands         # rebuild web command list only
 
 Run only the mode you want, not all commands at once. Hardware modes use sudo
 and an exclusive lock. Stop a foreground program with `Ctrl+C`; the web server
-also stops its child animation. Nothing is installed as an automatic boot service.
+also stops its child animation. If the boot service below is enabled, stop it
+before running another hardware mode: `sudo systemctl stop tree-web`.
 For the optional local socket pipeline, start `bash scripts/run.sh socket` in one
 terminal and `bash scripts/run.sh lights -s -o FireAnimation` in another. The
 socket receiver binds localhost only and accepts trusted local clients.
+
+## Web server at boot (on the Pi)
+
+The `tree-web` systemd service runs the web controls at http://tree-pi:8800 and
+restarts them after a crash. It uses the existing hardware lock and root access
+required by the GPIO driver. It does not automatically choose an animation.
+For the standard `/home/pi/tree-pi` checkout, install it with:
+
+```bash
+sudo install -m 644 scripts/systemd/tree-web.service /etc/systemd/system/tree-web.service
+sudo systemctl daemon-reload
+# Stop any manually launched web/animation process first.
+sudo systemctl enable --now tree-web
+```
+
+For a checkout elsewhere, change `WorkingDirectory` and `ExecStart` in the unit
+before installing. Useful commands:
+
+```bash
+sudo systemctl status tree-web
+sudo journalctl -u tree-web -n 50 --no-pager
+sudo systemctl stop tree-web     # before calibration or standalone LED tests
+sudo systemctl start tree-web    # resume web controls afterwards
+sudo systemctl restart tree-web  # load uploaded code changes
+sudo systemctl disable --now tree-web  # stop and disable automatic startup
+```
+
+Stopping the service also stops its child animation. A manual stop stays stopped
+until you start it again or reboot; uploading files does not restart the service.
 
 ## Upload local changes
 
