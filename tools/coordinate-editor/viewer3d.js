@@ -59,6 +59,7 @@ const api={
   if(!moving&&chosen.length){anchor.position.set(0,0,0);for(let i=0;i<chosen.length;i+=3)anchor.position.add(new THREE.Vector3(chosen[i],chosen[i+1],chosen[i+2]));anchor.position.multiplyScalar(3/chosen.length);transform.attach(anchor);}
   render();
  },resize,
+ reframe(){initialized=false;},
  setBoxMode(enabled){orbit.enabled=!enabled;transform.enabled=!enabled;transform.getHelper().visible=!enabled;renderer.domElement.style.cursor=enabled?'crosshair':'';render();},
  // Exposed for deterministic browser checks of screen-space handle locations.
  project(p){const v=toWorld(p).project(camera);const r=container.getBoundingClientRect();return {x:r.left+(v.x+1)*r.width/2,y:r.top+(1-v.y)*r.height/2,visible:v.z>=-1&&v.z<=1};},

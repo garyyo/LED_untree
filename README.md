@@ -205,6 +205,10 @@ layout's longest span, and stays fixed as points move. This diagnostic was
 recreated from the described rule; it is not the recovered original checker.
 A midpoint repair passes the check by construction, so also inspect the shape.
 
+**Flip all LEDs** provides **Invert X**, **Invert Y (up/down)**, and **Invert Z**.
+Each negates that coordinate for every LED around zero, regardless of selection,
+and refits the views. It is one undoable edit; save explicitly to keep it.
+
 **Save coordinates** backs up both local CSVs under
 `calibration-runs/coordinate-edits/` before replacing them. The editor refuses to
 save over files changed externally since loading. It does not upload or start

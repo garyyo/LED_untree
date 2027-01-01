@@ -69,8 +69,8 @@ function moveSelected(xyz){if(Object.values(xyz).some(v=>!Number.isFinite(v))){n
 $('apply').onclick=()=>{if(['x','y','z'].some(a=>$(a).value.trim()==='')){notice('Fill all three coordinates.');return;}moveSelected(Object.fromEntries(['x','y','z'].map(a=>[a,Number($(a).value)])));};
 $('average').onclick=()=>{const a=point(selected-1),b=point(selected+1);if(a&&b){moveSelected({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2});notice(`LED ${selected} moved to the average of its neighbors. Review the shape before saving.`);}};
 $('revertPoint').onclick=()=>{const p=saved.find(p=>p.light_index===selected);moveSelected({x:p.x,y:p.y,z:p.z});};
-$('undo').onclick=()=>{if(!history.length)return;future.push(snapshot());restore(history.pop());refresh();notice('Undid the last edit.');};
-$('redo').onclick=()=>{if(!future.length)return;history.push(snapshot());restore(future.pop());refresh();notice('Redid the edit.');};
+$('undo').onclick=()=>{if(!history.length)return;const state=history.pop();future.push({...snapshot(),refit:state.refit});restore(state);if(state.refit)refitViews();refresh();notice('Undid the last edit.');};
+$('redo').onclick=()=>{if(!future.length)return;const state=future.pop();history.push({...snapshot(),refit:state.refit});restore(state);if(state.refit)refitViews();refresh();notice('Redid the edit.');};
 $('single').onclick=()=>select(selected);
 $('selectIds').onclick=()=>{try{const ids=new Set();for(const entry of $('selectionIds').value.split(',')){const m=entry.trim().match(/^(\d+)(?:[-:](\d+))?$/);if(!m)throw Error('Use LED numbers or ranges, such as 7,8,90-110.');const lo=+m[1],hi=+(m[2]??m[1]);if(hi<lo||hi-lo>points.length)throw Error('Invalid LED range.');for(let id=lo;id<=hi;id++){if(!point(id))throw Error(`LED ${id} does not exist.`);ids.add(id);}}selection=ids;selected=[...ids][0];refresh();}catch(e){notice(e.message);}};
 $('previous').onclick=()=>select(selected-1);$('next').onclick=()=>select(selected+1);$('led').onchange=()=>{const id=Number($('led').value);if(point(id))select(id);else{notice('That LED index does not exist.');$('led').value=selected;}};
@@ -223,3 +223,15 @@ window.addEventListener('keydown',e=>{
  if(e.repeat||groupDrag||boxGesture)return;
  action();
 });
+
+function refitViews(){fitPlane();window.editor3D?.reframe();}
+for(const button of document.querySelectorAll('[data-invert-axis]')){
+ button.onclick=()=>{
+  if(!points.length||groupDrag||boxGesture)return;
+  const axis=button.dataset.invertAxis;
+  stash();history[history.length-1].refit=true;
+  for(const p of points)p[axis]=-p[axis];
+  refitViews();refresh();
+  notice(`Inverted ${axis.toUpperCase()} for all ${points.length} LEDs. Undo to revert, or Save coordinates to keep this layout.`);
+ };
+}
