@@ -122,10 +122,15 @@ LEDs; optical calibration must be validated with the actual tree and camera.
    First use installs camera dependencies in `.venv-camera`. On Debian/Ubuntu,
    install `python3-venv` first; OpenCV desktop display may also need
    `sudo apt install libgl1 libglib2.0-0`. Use a graphical desktop, not a headless
-   SSH terminal. Use `--camera 1` if the wrong camera opens.
+   SSH terminal. The wizard auto-detects accessible camera devices. Use
+   `--list-cameras` to list them or `--camera NUMBER` to select one explicitly.
+   On the current laptop the Intel MIPI Camera is device 52; device 0 is an
+   inaccessible raw IPU6 interface. Device numbers can change after reboot.
 3. The wizard connects over SSH and starts the Pi's calibration worker. The Pi
    must already have this checkout and its environment installed. It uses the
    same SSH key as sync and noninteractive sudo on the Pi.
+   Do not start `calibration-server` separately. If the exclusive-lock message
+   appears, stop the existing tree program with Ctrl+C in its terminal first.
 4. Follow the checklist, select the tree's image region, and click the rotation
    axis. Keep the camera and pole position fixed. Rotate the tree **clockwise,
    viewed from above**, to 0, 90, 180 and 270 degrees when prompted.
@@ -157,3 +162,62 @@ For a camera attached to a Pi with a desktop, use
 `bash scripts/run.sh calibration-server` is the low-level worker; normally the
 wizard starts and stops it for you. The old coordinate conversion utility is
 retained as historical code, not used by the guided workflow.
+
+## Review and manually edit coordinates
+
+```bash
+bash scripts/edit-coordinates.sh
+```
+
+Open http://127.0.0.1:8877 on this computer. The editor provides a rotatable 3D
+view and a draggable front/side/top projection. Click a point (or type its LED
+number); its immediate numbered neighbors get yellow (previous) and blue (next) outlines and labels drawn
+over other points in both views. For a group selection, these mark the active
+LED’s neighbors. Edit XYZ, or choose **Average between neighbors** to replace only that
+point with the midpoint of the two numbered adjacent lights. Undo/redo restores
+edits. The third coordinate stays fixed when dragging in a projection.
+
+Shift-click to add/remove LEDs, or enter a list/range such as `7,8,90-110` under
+**Selection**. Drag the colored axis arrows to translate the selection along one
+axis. In 3D, the small plane handles constrain movement to two axes; in the
+projection, the white center square moves in the displayed plane. Group dragging
+preserves relative positions and creates one undo step.
+Use **Select failures in box** in either view to drag a selection rectangle:
+only red failures and orange boundary warnings inside it are selected (in 3D,
+through all depths). A plain click still selects any one LED, including passing
+LEDs. Empty rectangles leave the selection unchanged. Escape cancels a rectangle;
+**Done selecting** restores dragging and camera controls. XYZ fields, averaging,
+and restoring still affect only the active LED. Use **Both**, **3D only**, or **Projection only** above the views to choose the
+layout. A single view expands while the editing sidebar stays available.
+Each view also has a fullscreen button. Click **Shortcuts (?)** for the keyboard
+reference: **N / Shift+N** jump to the next/previous non-boundary error, **A**
+averages the active LED, **[ / ]** move between LEDs, **B** toggles box selection,
+and **F** toggles fullscreen for the view under the pointer. **1 / 2 / 3** select
+both/3D/projection layouts; **P** cycles planes and **H** fits the projection.
+**Ctrl/Cmd+Z**, **Ctrl/Cmd+Shift+Z**, and **Ctrl/Cmd+S** undo, redo, and save.
+Shortcuts are inactive while typing in fields or dragging.
+The 3D renderer uses locally bundled Three.js 0.170.0 (MIT license in
+`tools/coordinate-editor/vendor/THREE-LICENSE.txt`).
+
+Red points fail the neighbor-sphere check; orange points fail within the editable
+approximate string-boundary ranges. The default extra radius is 2% of the initial
+layout's longest span, and stays fixed as points move. This diagnostic was
+recreated from the described rule; it is not the recovered original checker.
+A midpoint repair passes the check by construction, so also inspect the shape.
+
+**Save coordinates** backs up both local CSVs under
+`calibration-runs/coordinate-edits/` before replacing them. The editor refuses to
+save over files changed externally since loading. It does not upload or start
+programs. After saving, use `./scripts/pi-sync.sh push` to deploy. You can also
+use **Download CSV** to keep a separate candidate without changing local defaults.
+
+For a read-only report with all failed LED indices:
+
+```bash
+.venv-camera/bin/python scripts/check_coordinates.py
+```
+
+Outputs include `checks.csv`, `summary.json` and a standalone rotatable `view.html`
+inside `calibration-runs/neighbor-check/`. Use `--tolerance NUMBER` for an absolute
+extra radius or `--tolerance-fraction 0.02` for a relative one. Boundary ranges
+are adjustable with `--boundaries 90:110,190:210,290:310`.

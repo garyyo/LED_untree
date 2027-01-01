@@ -4,6 +4,7 @@ import argparse
 import csv
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import select
 import shlex
@@ -15,6 +16,26 @@ import time
 from calibration_math import reconstruct
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def camera_indices():
+    """Linux camera nodes the current login can access, in numeric order."""
+    return sorted(int(path.name[5:]) for path in Path('/dev').glob('video*')
+                  if path.name[5:].isdigit() and os.access(path, os.R_OK | os.W_OK))
+
+
+def open_camera(cv, requested=None):
+    candidates = [requested] if requested is not None else camera_indices()
+    if not candidates and sys.platform != 'linux':
+        candidates = [0]
+    for index in candidates:
+        camera = cv.VideoCapture(index)
+        if camera.isOpened():
+            print(f'Using camera {index}', flush=True)
+            return camera
+        camera.release()
+    raise RuntimeError('Cannot open an accessible camera. Use --list-cameras, then --camera NUMBER. '
+                       'Check device access and whether another application is using the camera.')
 
 
 def write_csv(path, rows):
@@ -98,12 +119,19 @@ def main():
     parser.add_argument('--host', default='pi@tree-pi')
     parser.add_argument('--remote-dir', default='/home/pi/tree-pi')
     parser.add_argument('--local-pi', action='store_true', help='camera and LEDs on this Pi (requires graphical desktop)')
-    parser.add_argument('--camera', type=int, default=0)
+    parser.add_argument('--camera', type=int, default=None, help='camera number (default: auto-detect accessible devices)')
+    parser.add_argument('--list-cameras', action='store_true', help='list accessible Linux camera devices without opening them')
     parser.add_argument('--count', type=int, default=400)
     parser.add_argument('--brightness', type=int, default=64)
     parser.add_argument('--settle', type=float, default=0.35)
     parser.add_argument('--max-residual', type=float, default=12)
     args = parser.parse_args()
+    if args.list_cameras:
+        for index in camera_indices():
+            name_path = Path(f'/sys/class/video4linux/video{index}/name')
+            name = name_path.read_text().strip() if name_path.exists() else 'camera'
+            print(f'{index}: {name} (/dev/video{index})')
+        return
     if args.count < 1 or not 1 <= args.brightness <= 255 or args.settle < .1 or args.max_residual <= 0:
         parser.error('count > 0, brightness 1..255, settle >= 0.1, max-residual > 0 required')
     import cv2 as cv
@@ -124,7 +152,7 @@ Nothing replaces active coordinates until you explicitly type INSTALL at the end
         return
     run = ROOT / 'calibration-runs' / datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     run.mkdir(parents=True)
-    camera = cv.VideoCapture(args.camera)
+    camera = open_camera(cv, args.camera)
     worker = None
     rows = []
 
