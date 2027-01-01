@@ -917,6 +917,8 @@ class SequenceItem:
     seed: int = None
     offset: float = 0
     reset_state: bool = False
+    # For scheduled, time-based effects: align both clocks, including offset.
+    sync_to_schedule: bool = False
 
 
 # A SequenceItem represents an instatiated AnimationContainer. 
@@ -929,6 +931,7 @@ class SequenceInstance:
     seed: int
     offset: float
     reset_state: bool
+    sync_to_schedule: bool = False
 # anton: I am not entirely sure why it was written this way, seems odd to have two classes do basically the same thing, 
 #   especially when the Item is turned into an Instance right as the sequencer begins. Perhaps this needs simplifying...
 
@@ -951,7 +954,8 @@ class AnimationSequencer(AnimationContainer):
                 item.kwargs,
                 item.seed,
                 item.offset,
-                item.reset_state
+                item.reset_state,
+                item.sync_to_schedule
             )
             for item in sequence
         ]
@@ -1050,12 +1054,17 @@ class AnimationSequencer(AnimationContainer):
         if animation_item.seed is not None:
             np.random.seed(animation_item.seed)
 
-        # maybe I will add more things eventually?
+        elapsed = program_time + animation_item.offset
+        if animation_item.sync_to_schedule and animation_item.time is not None:
+            # __call__ adds delta_time before animate() reads internal_time.
+            # Align on every frame so late starts and interruptions can catch up.
+            # This seeks time-based effects; it does not replay stateful history.
+            animation_item.animation.internal_time = elapsed - delta_time
 
         # play the animation
         return animation_item.animation(
             delta_time,
-            program_time + animation_item.offset,
+            elapsed,
             real_time,
             **kwargs
         )
@@ -1088,13 +1097,17 @@ def new_year_sequence(coords, **kwargs):
     minute = 60 * second
     hour = 60 * minute
     day = hour * 24
+    
 
     sequence = AnimationSequencer(coords, **kwargs, sequence=[
         # SequenceItem(SimpleConfettiAnimation, 2, time.time() + 1),
         # The fire animation here plays continuously, despite the short duration time. 
         # This is because its not reset between runs, and it exclusively uses self.internal_time to animate itself.
         SequenceItem(FireAnimation, 5 * second),
-        SequenceItem(SupernovaAnimation, hour - 10 * second, newyear - hour, {"loop_time": hour - 10 * second}),
+        SequenceItem(
+            SupernovaAnimation, hour - 10 * second, newyear - hour,
+            {"loop_time": hour - 10 * second}, sync_to_schedule=True,
+        ),
         SequenceItem(CountdownAnimation, 10 * second, newyear - 10 * second, {"loop_time": 10 * second}),
         SequenceItem(SimpleConfettiAnimation, 5, newyear),
         # SequenceItem(SweepAnimation, 3, kwargs={"sweep_ratio": .4, "loop_time": 6})
